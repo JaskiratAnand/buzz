@@ -97,6 +97,56 @@ export function shouldHideAgentFromMentions({
   return directoryAgentPubkeys.has(normalized);
 }
 
+/**
+ * Whether a mention candidate should be dropped from autocomplete entirely.
+ *
+ * Composes the two agent-visibility rules so call sites cannot apply them in
+ * the wrong order:
+ *
+ * - Non-member agents are pure discovery surface (the relay directory and
+ *   global user search), so they stay restricted to agents this user manages
+ *   locally.
+ * - Channel membership is itself the invitation signal. An agent the channel
+ *   owner added is mentionable by every member — including members who do not
+ *   own it — unless the relay directory explicitly excludes them
+ *   (see [`shouldHideAgentFromMentions`]).
+ *
+ * Gating members on the local managed-agent list instead hides every agent the
+ * current user does not own, which makes shared agents unmentionable.
+ */
+export function shouldExcludeAgentFromMentions({
+  isAgent,
+  isMember,
+  pubkey,
+  managedAgentPubkeys,
+  mentionableAgentPubkeys,
+  directoryAgentPubkeys,
+}: {
+  isAgent: boolean;
+  isMember: boolean;
+  pubkey: string;
+  managedAgentPubkeys: ReadonlySet<string>;
+  mentionableAgentPubkeys: ReadonlySet<string>;
+  directoryAgentPubkeys: ReadonlySet<string>;
+}) {
+  if (!isAgent) return false;
+
+  if (
+    !isMember &&
+    !isAgentIdentityInManagedList({ isAgent, pubkey }, managedAgentPubkeys)
+  ) {
+    return true;
+  }
+
+  return shouldHideAgentFromMentions({
+    isAgent,
+    isMember,
+    pubkey,
+    mentionableAgentPubkeys,
+    directoryAgentPubkeys,
+  });
+}
+
 type AgentAutocompleteCandidate = {
   pubkey?: string;
   displayName?: string | null;

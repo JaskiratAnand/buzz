@@ -24,6 +24,8 @@ const ALLOWLIST_RELAY_AGENT_PUBKEY =
   "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const DELAYED_RELAY_AGENT_PUBKEY =
   "9999999999999999999999999999999999999999999999999999999999999999";
+const SHARED_CHANNEL_AGENT_PUBKEY =
+  "7777777777777777777777777777777777777777777777777777777777777777";
 const CASEY_PROFILE_PUBKEY =
   "1111111111111111111111111111111111111111111111111111111111111111";
 const PROFILE_ONLY_AGENT_PUBKEY =
@@ -209,7 +211,9 @@ test("@ trigger prioritizes channel members before runnable personas and other m
 
   const dropdown = autocomplete(page);
   await expect(dropdown).toBeVisible();
-  await expect(dropdown.getByText("alice")).toHaveCount(0);
+  // alice is an agent and a member of this channel, so she is mentionable even
+  // though this viewer does not manage her locally.
+  await expect(dropdown.getByText("alice")).toBeVisible();
   await expect(dropdown.getByText("bob")).toBeVisible();
   await expect(dropdown.getByText("Fizz")).toBeVisible();
   await expect(dropdown.getByText("charlie")).toBeVisible();
@@ -845,6 +849,111 @@ test("relay-only agents stay hidden from channel mentions even when allowlisted"
 
   const input = page.getByTestId("message-input");
   await input.fill("@quinn");
+
+  await expect(autocomplete(page)).toHaveCount(0);
+});
+
+test("agents another user added to the channel are mentionable", async ({
+  page,
+}) => {
+  await installMockBridge(page, {
+    channelAgents: [
+      {
+        pubkey: SHARED_CHANNEL_AGENT_PUBKEY,
+        name: "nova",
+        channelNames: ["general"],
+      },
+    ],
+  });
+  await page.goto("/");
+  await page.getByTestId("channel-general").click();
+  await expect(page.getByTestId("chat-title")).toHaveText("general");
+
+  const input = page.getByTestId("message-input");
+  await input.fill("@nova");
+
+  const dropdown = autocomplete(page);
+  await expect(dropdown).toBeVisible();
+  const novaRow = dropdown.locator("button", { hasText: "nova" });
+  await expect(novaRow).toBeVisible();
+  await expect(novaRow.getByTestId("mention-agent-icon")).toBeVisible();
+  // It is in this channel, so it must not be labelled as an outside agent.
+  await expect(novaRow.getByText("not in channel")).toHaveCount(0);
+});
+
+test("selecting another user's in-channel agent attaches its pubkey to the message", async ({
+  page,
+}) => {
+  await installMockBridge(page, {
+    channelAgents: [
+      {
+        pubkey: SHARED_CHANNEL_AGENT_PUBKEY,
+        name: "nova",
+        channelNames: ["general"],
+      },
+    ],
+  });
+  await page.goto("/");
+  await page.getByTestId("channel-general").click();
+  await expect(page.getByTestId("chat-title")).toHaveText("general");
+
+  const input = page.getByTestId("message-input");
+  await input.fill("Hey @nova");
+
+  const dropdown = autocomplete(page);
+  await expect(dropdown.getByText("nova")).toBeVisible();
+  await input.press("Enter");
+  await page.keyboard.type(" ship it");
+  await page.getByTestId("send-message").click();
+
+  // The p-tag is what routes the message to the agent's harness, so assert on
+  // the signed event rather than on rendering alone.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const events = (
+          window as Window & {
+            __BUZZ_E2E_SIGNED_EVENTS__?: Array<{
+              content: string;
+              tags: string[][];
+            }>;
+          }
+        ).__BUZZ_E2E_SIGNED_EVENTS__;
+        return (
+          events?.find((event) => event.content.includes("ship it"))?.tags ?? []
+        );
+      }),
+    )
+    .toContainEqual(["p", SHARED_CHANNEL_AGENT_PUBKEY]);
+});
+
+test("in-channel agents excluded by the relay directory stay hidden", async ({
+  page,
+}) => {
+  await installMockBridge(page, {
+    channelAgents: [
+      {
+        pubkey: SHARED_CHANNEL_AGENT_PUBKEY,
+        name: "nova",
+        channelNames: ["general"],
+      },
+    ],
+    // An explicit directory entry that does not admit this viewer is the one
+    // signal that overrides channel membership.
+    relayAgents: [
+      {
+        pubkey: SHARED_CHANNEL_AGENT_PUBKEY,
+        name: "nova",
+        respondTo: "owner-only",
+      },
+    ],
+  });
+  await page.goto("/");
+  await page.getByTestId("channel-general").click();
+  await expect(page.getByTestId("chat-title")).toHaveText("general");
+
+  const input = page.getByTestId("message-input");
+  await input.fill("@nova");
 
   await expect(autocomplete(page)).toHaveCount(0);
 });

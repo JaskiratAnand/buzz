@@ -7,6 +7,7 @@ import {
   getSharedChannelIds,
   isAgentIdentityInManagedList,
   relayAgentIsSharedWithUser,
+  shouldExcludeAgentFromMentions,
   shouldHideAgentFromMentions,
 } from "./agentAutocompleteEligibility.ts";
 
@@ -240,6 +241,78 @@ test("shouldHideAgentFromMentions: normalizes the pubkey before lookup", () => {
       directoryAgentPubkeys: new Set([normalized]),
     }),
     true,
+  );
+});
+
+// ── shouldExcludeAgentFromMentions ──────────────────────────────────────────
+
+function exclude(overrides = {}) {
+  return shouldExcludeAgentFromMentions({
+    isAgent: true,
+    isMember: false,
+    pubkey: PUB_A,
+    managedAgentPubkeys: new Set(),
+    mentionableAgentPubkeys: new Set(),
+    directoryAgentPubkeys: new Set(),
+    ...overrides,
+  });
+}
+
+test("shouldExcludeAgentFromMentions: never excludes people", () => {
+  assert.equal(exclude({ isAgent: false }), false);
+  assert.equal(exclude({ isAgent: false, isMember: true }), false);
+});
+
+test("shouldExcludeAgentFromMentions: shows in-channel agents the viewer does not manage", () => {
+  // The reported bug: an agent another user added to a shared channel was
+  // dropped because the viewer does not manage it locally.
+  assert.equal(exclude({ isMember: true }), false);
+});
+
+test("shouldExcludeAgentFromMentions: hides in-channel agents the relay directory excludes", () => {
+  assert.equal(
+    exclude({ isMember: true, directoryAgentPubkeys: new Set([PUB_A]) }),
+    true,
+  );
+});
+
+test("shouldExcludeAgentFromMentions: shows in-channel agents the relay directory shares with us", () => {
+  assert.equal(
+    exclude({
+      isMember: true,
+      directoryAgentPubkeys: new Set([PUB_A]),
+      mentionableAgentPubkeys: new Set([PUB_A]),
+    }),
+    false,
+  );
+});
+
+test("shouldExcludeAgentFromMentions: hides non-member agents the viewer does not manage", () => {
+  // Relay-directory and global-search agents stay discovery-gated even when
+  // they would otherwise be invocable.
+  assert.equal(exclude(), true);
+  assert.equal(exclude({ mentionableAgentPubkeys: new Set([PUB_A]) }), true);
+});
+
+test("shouldExcludeAgentFromMentions: shows non-member agents the viewer manages", () => {
+  assert.equal(
+    exclude({
+      managedAgentPubkeys: new Set([PUB_A]),
+      mentionableAgentPubkeys: new Set([PUB_A]),
+    }),
+    false,
+  );
+});
+
+test("shouldExcludeAgentFromMentions: normalizes the pubkey before lookup", () => {
+  const mixedCase = "Ab".repeat(32);
+  assert.equal(
+    exclude({
+      pubkey: mixedCase,
+      managedAgentPubkeys: new Set([mixedCase.toLowerCase()]),
+      mentionableAgentPubkeys: new Set([mixedCase.toLowerCase()]),
+    }),
+    false,
   );
 });
 

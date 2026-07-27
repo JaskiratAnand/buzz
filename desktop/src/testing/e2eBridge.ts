@@ -107,6 +107,18 @@ type MockRelayAgentSeed = {
   status?: PresenceStatus;
 };
 
+/** An agent that sits in a channel but is managed by somebody else — the
+ *  "colleague shared their agent into our channel" case. Deliberately absent
+ *  from both `managedAgents` and the relay agent directory. */
+type MockChannelAgentSeed = {
+  pubkey: string;
+  name: string;
+  /** Defaults to a non-viewer pubkey so the agent reads as someone else's. */
+  ownerPubkey?: string;
+  channelNames?: string[];
+  channelIds?: string[];
+};
+
 type MockPersonaSeed = {
   id?: string;
   displayName: string;
@@ -219,6 +231,7 @@ type E2eConfig = {
     personas?: MockPersonaSeed[];
     teams?: MockTeamSeed[];
     relayAgents?: MockRelayAgentSeed[];
+    channelAgents?: MockChannelAgentSeed[];
     agentListDelayMs?: number;
     agentMemory?: RawAgentMemoryListing | Record<string, RawAgentMemoryListing>;
     addChannelMembersDelayMs?: number;
@@ -2245,6 +2258,46 @@ function resetMockTeams(config?: E2eConfig) {
       created_at: now,
       updated_at: now,
     });
+  }
+}
+
+function seedMockChannelAgents(config?: E2eConfig) {
+  for (const seed of config?.mock?.channelAgents ?? []) {
+    const pubkey = seed.pubkey.toLowerCase();
+    applyMockDisplayName(pubkey, seed.name);
+    mockAgentPubkeys.add(pubkey);
+    mockProfiles.set(pubkey, {
+      pubkey,
+      display_name: seed.name,
+      avatar_url: null,
+      about: null,
+      nip05_handle: null,
+      owner_pubkey: seed.ownerPubkey ?? OUTSIDER_PUBKEY,
+      is_agent: true,
+      has_profile_event: true,
+    });
+
+    for (const channel of mockChannels) {
+      const isSeedChannel =
+        seed.channelIds?.includes(channel.id) ||
+        seed.channelNames?.includes(channel.name);
+      if (
+        !isSeedChannel ||
+        channel.members.some((member) => member.pubkey === pubkey)
+      ) {
+        continue;
+      }
+
+      channel.members.push({
+        pubkey,
+        role: "bot",
+        is_agent: true,
+        joined_at: new Date().toISOString(),
+        display_name: seed.name,
+      });
+      syncMockChannel(channel);
+      touchMockChannel(channel);
+    }
   }
 }
 
@@ -9060,6 +9113,7 @@ export function maybeInstallE2eTauriMocks() {
   resetMockManagedAgents(config);
   resetMockPersonas(config);
   resetMockTeams(config);
+  seedMockChannelAgents(config);
   seedMockSearchProfiles(config);
   resetMockWorkflows();
   resetMockMesh();

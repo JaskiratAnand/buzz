@@ -83,6 +83,18 @@ type MockRelayAgentSeed = {
   status?: "online" | "away" | "offline";
 };
 
+/** An agent that sits in a channel but is managed by somebody else — the
+ *  "colleague shared their agent into our channel" case. Deliberately absent
+ *  from both `managedAgents` and the relay agent directory. */
+type MockChannelAgentSeed = {
+  pubkey: string;
+  name: string;
+  /** Defaults to a non-viewer pubkey so the agent reads as someone else's. */
+  ownerPubkey?: string;
+  channelNames?: string[];
+  channelIds?: string[];
+};
+
 type MockPersonaSeed = {
   id?: string;
   displayName: string;
@@ -215,6 +227,7 @@ type MockBridgeOptions = {
   personas?: MockPersonaSeed[];
   teams?: MockTeamSeed[];
   relayAgents?: MockRelayAgentSeed[];
+  channelAgents?: MockChannelAgentSeed[];
   agentListDelayMs?: number;
   createManagedAgentDelayMs?: number;
   channelTemplates?: ChannelTemplate[];
